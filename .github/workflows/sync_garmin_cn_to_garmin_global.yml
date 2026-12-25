@@ -16,14 +16,14 @@ on:
           - sync_all_global_to_cn
           - sync_wellness_global_to_cn
   schedule:
-    #  每6小时检查一次
+    # 每6小时检查一次
     - cron: "0 */6 * * *"
   push:
     branches:
       - main
 
 env:
-  # please change to your own config.
+  # 原有其他配置保留
   RQ_COOKIE: ${{ secrets.RQ_COOKIE }}
   RQ_CSRF_TOKEN: ${{ secrets.RQ_CSRF_TOKEN }}
   RQ_USERID: ${{ secrets.RQ_USERID }}
@@ -31,13 +31,14 @@ env:
   GOOGLE_API_CLIENT_EMAIL: ${{ secrets.GOOGLE_API_CLIENT_EMAIL }}
   GOOGLE_API_PRIVATE_KEY: ${{ secrets.GOOGLE_API_PRIVATE_KEY }}
   BARK_KEY: ${{ secrets.BARK_KEY }}
-  GARMIN_USERNAME: ${{ secrets.GARMIN_USERNAME }}
-  GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
-  GARMIN_GLOBAL_USERNAME: ${{ secrets.GARMIN_GLOBAL_USERNAME }}
-  GARMIN_GLOBAL_PASSWORD: ${{ secrets.GARMIN_GLOBAL_PASSWORD }}
-  # Wellness 健康数据默认关闭；需要同步步数、睡眠、HRV、压力等数据时，在 Secrets 中设置 GARMIN_SYNC_WELLNESS=true
+
+  # ========== 替换：不再放明文密码，使用本地预认证后的会话包 ==========
+  # 国区、国际区独立 token / session base64，本地交互式 MFA 登录后生成
+  GARMIN_CN_SESSION_B64: ${{ secrets.GARMIN_CN_SESSION_B64 }}
+  GARMIN_GLOBAL_SESSION_B64: ${{ secrets.GARMIN_GLOBAL_SESSION_B64 }}
+
+  # 保留健康同步开关
   GARMIN_SYNC_WELLNESS: ${{ secrets.GARMIN_SYNC_WELLNESS }}
-  # 日常同步时检查最近几天的健康数据；未配置时默认为 1
   GARMIN_WELLNESS_SYNC_DAYS: ${{ secrets.GARMIN_WELLNESS_SYNC_DAYS }}
 
 jobs:
@@ -48,13 +49,20 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v3
+
       - uses: actions/setup-node@v3
         with:
           node-version: '18'
           cache: 'yarn'
-      - run: yarn
-      - run: yarn ${{ github.event.inputs.sync_command || 'sync_cn' }}
+
+      - run: yarn install
+
+      - name: Run Garmin Sync
+        run: yarn ${{ github.event.inputs.sync_command || 'sync_cn' }}
         timeout-minutes: 15
+
+      # 保留原有逻辑：脚本更新 session 文件后自动提交回仓库（刷新后的会话）
       - uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          commit_message: Save Garmin Session
+          commit_message: "Update Garmin session (auto refresh)"
+          file_pattern: "*.session"
